@@ -4,6 +4,17 @@ Development started a few weeks ago. The project is in its early stages, the rep
 
 The project is currently in its first beta. We are trying our best to make Musify available for free on mobile as well.
 
-The application is written in C++. The first version will focus on free usage.. it will be free and open source.
+The application is written in C++. The beta provides a native Windows window with folder browsing, a track library, playback controls, and volume control. It is free and open source.
 
-I chose to make Musify open source because its the best thing to do for an open source project. I intend to maintain the project after the first release and to keep it free for users.
+## Building the beta
+
+Musify requires Windows 10 or newer, CMake 3.16 or newer, and a C++17 compiler such as Visual Studio 2022.
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+```
+
+The executable is created only in the local build directory. Source code and project files are kept in this repository.
+
+I chose to make Musify open source because it is the best thing to do for an open source project. I intend to maintain the project after the first release and to keep it free for users.

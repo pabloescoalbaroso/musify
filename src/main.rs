@@ -1,13 +1,13 @@
 #![windows_subsystem = "windows"]
 
-mod audio;
 mod library;
 mod storage;
+mod video;
 
-use audio::Player;
 use library::Track;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
+use video::Player;
 
 type Handle = *mut c_void;
 type Hwnd = Handle;
@@ -43,8 +43,6 @@ const WM_CTLCOLORBTN: u32 = 0x0135;
 const WM_CTLCOLORSTATIC: u32 = 0x0138;
 const WM_ERASEBKGND: u32 = 0x0014;
 const WM_DROPFILES: u32 = 0x0233;
-const MM_MCINOTIFY: u32 = 0x03b9;
-const MCI_NOTIFY_SUCCESSFUL: usize = 1;
 const EN_CHANGE: usize = 0x0300;
 const LBN_DBLCLK: usize = 2;
 const CBN_SELCHANGE: usize = 1;
@@ -88,10 +86,10 @@ const ID_MUTE: usize = 1019;
 const ID_BRAND: usize = 1020;
 const ID_LIBRARY_LABEL: usize = 1021;
 const ID_PLAYLISTS_LABEL: usize = 1022;
-const ID_SONGS_LABEL: usize = 1023;
+const ID_VIDEOS_LABEL: usize = 1023;
 const ID_QUEUE_LABEL: usize = 1024;
 const ID_SIDEBAR_HINT: usize = 1025;
-const ID_YOUTUBE_SEARCH: usize = 1026;
+const ID_VIDEO_VIEW: usize = 1026;
 const APP_TIMER: usize = 1;
 const COLOR_BG: u32 = 0x00121212;
 const COLOR_SIDEBAR: u32 = 0x000b0b0b;
@@ -228,14 +226,6 @@ unsafe extern "system" {
 
 #[link(name = "shell32")]
 unsafe extern "system" {
-    fn ShellExecuteW(
-        hwnd: Hwnd,
-        operation: *const u16,
-        file: *const u16,
-        parameters: *const u16,
-        directory: *const u16,
-        show_command: i32,
-    ) -> Handle;
     fn SHBrowseForFolderW(info: *mut BrowseInfo) -> Handle;
     fn SHGetPathFromIDListW(item: Handle, path: *mut u16) -> i32;
     fn DragAcceptFiles(hwnd: Hwnd, accept: i32);
@@ -347,9 +337,10 @@ struct App {
     brand: Hwnd,
     library_label: Hwnd,
     playlists_label: Hwnd,
-    songs_label: Hwnd,
+    videos_label: Hwnd,
     queue_label: Hwnd,
     sidebar_hint: Hwnd,
+    video_view: Hwnd,
     tracks: Vec<Track>,
     visible: Vec<usize>,
     queue: Vec<PathBuf>,
@@ -361,6 +352,7 @@ struct App {
     muted: bool,
     volume_value: u32,
     seeking: bool,
+    finished_playback: bool,
     active_playlist: String,
 }
 
@@ -380,9 +372,10 @@ impl App {
             brand: std::ptr::null_mut(),
             library_label: std::ptr::null_mut(),
             playlists_label: std::ptr::null_mut(),
-            songs_label: std::ptr::null_mut(),
+            videos_label: std::ptr::null_mut(),
             queue_label: std::ptr::null_mut(),
             sidebar_hint: std::ptr::null_mut(),
+            video_view: std::ptr::null_mut(),
             tracks: Vec::new(),
             visible: Vec::new(),
             queue: Vec::new(),
@@ -394,9 +387,12 @@ impl App {
             muted: false,
             volume_value: 80,
             seeking: false,
+            finished_playback: false,
             active_playlist: String::new(),
         };
         app.create_controls();
+        app.player.attach(app.video_view as usize);
+        app.player.set_volume(app.volume_value);
         app.refresh_playlists();
         let roots = app.data.folders.clone();
         for folder in roots {
@@ -405,6 +401,9 @@ impl App {
             }
         }
         app.refresh_tracks();
+        if let Some(error) = app.player.unavailable_error() {
+            app.status(error);
+        }
         SetTimer(window, APP_TIMER, 250, std::ptr::null_mut());
         app
     }
@@ -415,15 +414,16 @@ impl App {
             make_control(self.window, "STATIC", "YOUR LIBRARY", 0, ID_LIBRARY_LABEL);
         self.playlists_label =
             make_control(self.window, "STATIC", "PLAYLISTS", 0, ID_PLAYLISTS_LABEL);
-        self.songs_label = make_control(self.window, "STATIC", "Songs", 0, ID_SONGS_LABEL);
+        self.videos_label = make_control(self.window, "STATIC", "Videos", 0, ID_VIDEOS_LABEL);
         self.queue_label = make_control(self.window, "STATIC", "UP NEXT", 0, ID_QUEUE_LABEL);
         self.sidebar_hint = make_control(
             self.window,
             "STATIC",
-            "Local music. Your device.\nNo ads. No account.",
+            "Your files stay local.\nNo account. No ads.",
             0,
             ID_SIDEBAR_HINT,
         );
+        self.video_view = make_control(self.window, "STATIC", "", 0x0004, ID_VIDEO_VIEW);
         self.search = make_control(
             self.window,
             "EDIT",
@@ -435,7 +435,7 @@ impl App {
             self.search,
             0x1501,
             1,
-            wide("Search your songs...").as_ptr() as isize,
+            wide("Search your videos...").as_ptr() as isize,
         );
         self.playlists = make_control(
             self.window,
@@ -468,7 +468,7 @@ impl App {
         self.status = make_control(
             self.window,
             "STATIC",
-            "Choose a music folder to get started",
+            "Choose a video folder to get started",
             0,
             0,
         );
@@ -522,13 +522,6 @@ impl App {
             "Clear queue",
             BS_PUSHBUTTON,
             ID_QUEUE_CLEAR,
-        );
-        make_control(
-            self.window,
-            "BUTTON",
-            "Search YouTube",
-            BS_PUSHBUTTON,
-            ID_YOUTUBE_SEARCH,
         );
         make_control(
             self.window,
@@ -614,27 +607,30 @@ impl App {
             55,
             1,
         );
+        MoveWindow(self.search, content_left, 22, content_width, 38, 1);
+        let video_top = 74;
+        let video_height = (content_width * 9 / 16).clamp(220, 400);
         MoveWindow(
-            self.search,
+            self.video_view,
             content_left,
-            22,
-            (content_width - 146).max(100),
-            38,
+            video_top,
+            content_width,
+            video_height,
             1,
         );
+        let list_top = video_top + video_height + 42;
         MoveWindow(
-            GetDlgItem(self.window, ID_YOUTUBE_SEARCH as i32),
-            content_left + content_width - 136,
-            22,
-            136,
-            38,
+            self.videos_label,
+            content_left,
+            list_top - 34,
+            content_width / 2,
+            28,
             1,
         );
-        MoveWindow(self.songs_label, content_left, 78, content_width / 2, 34, 1);
         MoveWindow(
             GetDlgItem(self.window, ID_QUEUE_ADD as i32),
             content_left + content_width - 132,
-            78,
+            list_top - 36,
             132,
             32,
             1,
@@ -648,11 +644,11 @@ impl App {
             30,
             1,
         );
-        let list_height = (height - 230).max(100);
+        let list_height = (height - list_top - 130).max(80);
         MoveWindow(
             self.tracks_list,
             content_left,
-            118,
+            list_top,
             content_width,
             list_height,
             1,
@@ -662,7 +658,7 @@ impl App {
             queue_left,
             146,
             queue_width,
-            list_height - 28,
+            (height - 280).max(100),
             1,
         );
         let controls_y = height - 68;
@@ -761,11 +757,12 @@ impl App {
             self.save();
         }
         self.refresh_tracks();
-        self.status(&format!("{} songs in your library", self.tracks.len()));
+        self.status(&format!("{} videos in your library", self.tracks.len()));
     }
 
     unsafe fn add_file(&mut self, path: PathBuf, play: bool) {
-        if !library::supported(&path) {
+        if !path.is_file() {
+            self.status("That video file could not be found");
             return;
         }
         let index = if let Some(index) = self.tracks.iter().position(|track| track.path == path) {
@@ -824,7 +821,7 @@ impl App {
             self.playlists,
             CB_ADDSTRING,
             0,
-            wide("All songs").as_ptr() as isize,
+            wide("All videos").as_ptr() as isize,
         );
         for name in self.data.playlists.keys() {
             SendMessageW(
@@ -868,9 +865,10 @@ impl App {
         };
         let path = track.path.clone();
         let title = track.title.clone();
-        match self.player.play(&path, self.window) {
+        match self.player.play(&path) {
             Ok(()) => {
                 self.current = Some(index);
+                self.finished_playback = false;
                 self.status(&format!("Playing {title}"));
                 set_text(self.play_button, "Pause");
             }
@@ -908,42 +906,6 @@ impl App {
 
     unsafe fn command(&mut self, id: usize, notification: usize) {
         match id {
-            ID_YOUTUBE_SEARCH => {
-                let query = read_text(self.search);
-                if query.trim().is_empty() {
-                    self.status("Type a song title to search YouTube");
-                } else {
-                    let mut encoded = String::new();
-                    for byte in query.trim().bytes() {
-                        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                            encoded.push(byte as char);
-                        } else if byte == b' ' {
-                            encoded.push('+');
-                        } else {
-                            encoded.push_str(&format!("%{byte:02X}"));
-                        }
-                    }
-                    let url = wide(&format!(
-                        "https://www.youtube.com/results?search_query={encoded}"
-                    ));
-                    let operation = wide("open");
-                    let result = ShellExecuteW(
-                        self.window,
-                        operation.as_ptr(),
-                        url.as_ptr(),
-                        std::ptr::null(),
-                        std::ptr::null(),
-                        1,
-                    );
-                    if result as isize > 32 {
-                        self.status(
-                            "YouTube results opened in your browser; playback stays on YouTube",
-                        );
-                    } else {
-                        self.status("Could not open YouTube in the default browser");
-                    }
-                }
-            }
             ID_FOLDER => {
                 if let Some(folder) = choose_folder(self.window) {
                     self.scan_folder(&folder, true);
@@ -975,7 +937,7 @@ impl App {
                     if !entries.contains(&path) {
                         entries.push(path);
                         self.save();
-                        self.status("Added song to playlist");
+                        self.status("Added video to playlist");
                     }
                 }
             }
@@ -1012,7 +974,7 @@ impl App {
             }
             ID_PREVIOUS => {
                 if self.player.position() > 3000 {
-                    self.player.seek(0, self.window);
+                    self.player.seek(0);
                 } else if let Some(index) = self.current {
                     self.play_index(index.saturating_sub(1));
                 }
@@ -1082,6 +1044,7 @@ impl App {
     }
 
     unsafe fn timer(&mut self) {
+        self.player.pump_events();
         if self.player.is_open() && !self.seeking {
             let length = self.player.duration();
             if length > 0 {
@@ -1093,12 +1056,22 @@ impl App {
                     (position.saturating_mul(1000) / length as u64) as isize,
                 );
             }
+            let ended = self.player.eof_reached();
+            if self.repeat == 1 && ended && !self.finished_playback {
+                self.finished_playback = true;
+                if let Some(index) = self.current {
+                    self.play_index(index);
+                }
+            } else if ended && !self.finished_playback {
+                self.finished_playback = true;
+                self.play_next();
+            }
         }
     }
 }
 
 unsafe fn choose_folder(owner: Hwnd) -> Option<PathBuf> {
-    let title = wide("Choose a music folder");
+    let title = wide("Choose a video folder");
     let mut display = [0u16; 260];
     let mut info = BrowseInfo {
         owner,
@@ -1237,10 +1210,8 @@ unsafe extern "system" fn window_proc(
                         app.seeking = false;
                         let position =
                             SendMessageW(app.seek, TBM_GETPOS, 0, 0).clamp(0, 1000) as u32;
-                        app.player.seek(
-                            ((app.player.duration() as u64 * position as u64) / 1000) as u32,
-                            window,
-                        );
+                        app.player
+                            .seek(((app.player.duration() as u64 * position as u64) / 1000) as u32);
                     }
                     _ => {}
                 }
@@ -1262,22 +1233,6 @@ unsafe extern "system" fn window_proc(
                 }
             }
             DragFinish(drop);
-        }
-        MM_MCINOTIFY if wparam == MCI_NOTIFY_SUCCESSFUL => {
-            if app.repeat == 1 {
-                if let Some(index) = app.current {
-                    app.play_index(index);
-                }
-            } else if app.repeat == 2 || !app.queue.is_empty() {
-                app.play_next();
-            } else if let Some(index) = app.current {
-                if index + 1 < app.tracks.len() {
-                    app.play_next();
-                } else {
-                    app.status("Playback complete");
-                    set_text(app.play_button, "Play");
-                }
-            }
         }
         WM_DESTROY => {
             KillTimer(window, APP_TIMER);
@@ -1319,7 +1274,7 @@ fn main() {
         if RegisterClassW(&class) == 0 {
             return;
         }
-        let title = wide("Musify - Free Music Player");
+        let title = wide("Musify Video Player");
         let window = CreateWindowExW(
             0,
             class_name.as_ptr(),
@@ -1354,13 +1309,13 @@ fn main() {
                 if !is_edit && message.wparam == 0x25 && !APP.is_null() {
                     (*APP)
                         .player
-                        .seek((*APP).player.position().saturating_sub(5000), (*APP).window);
+                        .seek((*APP).player.position().saturating_sub(5000));
                     continue;
                 }
                 if !is_edit && message.wparam == 0x27 && !APP.is_null() {
                     (*APP)
                         .player
-                        .seek((*APP).player.position().saturating_add(5000), (*APP).window);
+                        .seek((*APP).player.position().saturating_add(5000));
                     continue;
                 }
                 if !is_edit

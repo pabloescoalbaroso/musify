@@ -20,16 +20,43 @@ jobs:
         run: rustup target add x86_64-pc-windows-msvc
       - name: Build
         run: cargo build --release --target x86_64-pc-windows-msvc
-      - name: Prepare release executable
+      - name: Download and verify libmpv runtime
+        shell: pwsh
+        run: |
+          $url = "https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-gpl.zip"
+          $archive = Join-Path $env:RUNNER_TEMP "libmpv-gpl.zip"
+          $runtime = Join-Path $env:RUNNER_TEMP "libmpv-gpl"
+          $expected = "b99e0d183024ae479d1b36a93fa262c0297dfb025b99715b98da377ffb6c2913"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actual = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "libmpv archive checksum mismatch: $actual"
+          }
+          Expand-Archive -Path $archive -DestinationPath $runtime -Force
+          $dll = Get-ChildItem -Path $runtime -Filter "libmpv-2.dll" -Recurse | Select-Object -First 1
+          if (-not $dll) {
+            throw "The verified libmpv archive did not contain libmpv-2.dll"
+          }
+          Copy-Item $dll.FullName "libmpv-2.dll"
+          $license = Get-ChildItem -Path $runtime -Filter "LICENSE.GPL" -Recurse | Select-Object -First 1
+          if (-not $license) {
+            throw "The verified libmpv archive did not contain LICENSE.GPL"
+          }
+          Copy-Item $license.FullName "LICENSE.GPL.txt"
+      - name: Prepare portable Windows ZIP
         shell: pwsh
         run: |
           $package = "dist/Musify-Windows-x64"
           New-Item -ItemType Directory -Force $package | Out-Null
           Copy-Item target/x86_64-pc-windows-msvc/release/Musify-Beta.exe "$package/Musify-Beta.exe"
+          Copy-Item libmpv-2.dll "$package/libmpv-2.dll"
           Copy-Item dist/README.txt "$package/README.txt"
           Copy-Item LICENSE "$package/LICENSE.txt"
-          $hash = (Get-FileHash "$package/Musify-Beta.exe" -Algorithm SHA256).Hash.ToLower()
-          "$hash  Musify-Beta.exe" | Set-Content -Encoding ascii "$package/SHA256SUMS.txt"
+          Copy-Item LICENSE.GPL.txt "$package/LICENSE.GPL.txt"
+          Copy-Item THIRD-PARTY-NOTICES.txt "$package/THIRD-PARTY-NOTICES.txt"
+          $exeHash = (Get-FileHash "$package/Musify-Beta.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $dllHash = (Get-FileHash "$package/libmpv-2.dll" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$exeHash  Musify-Beta.exe", "$dllHash  libmpv-2.dll" | Set-Content -Encoding ascii "$package/SHA256SUMS.txt"
           Compress-Archive -Path "$package/*" -DestinationPath dist/Musify-Windows-x64.zip -Force
       - name: Upload Windows ZIP artifact
         uses: actions/upload-artifact@v4
@@ -46,4 +73,4 @@ jobs:
           gh release create "${{ github.ref_name }}" `
             dist/Musify-Windows-x64.zip `
             --title "Musify ${{ github.ref_name }}" `
-            --notes "Portable early beta for Windows. Extract the ZIP and run Musify-Beta.exe."
+            --notes "Portable early beta for Windows. Extract all files from the ZIP and run Musify-Beta.exe beside libmpv-2.dll. Playback coverage depends on the bundled libmpv build and the file's codecs."

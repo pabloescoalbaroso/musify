@@ -14,8 +14,64 @@ pub fn supported(path: &Path) -> bool {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "mp3" | "flac" | "wav" | "ogg" | "m4a"
+        "3g2"
+            | "3gp"
+            | "asf"
+            | "avi"
+            | "divx"
+            | "flv"
+            | "m2ts"
+            | "m2v"
+            | "m4v"
+            | "mkv"
+            | "mov"
+            | "mp4"
+            | "mpe"
+            | "mpeg"
+            | "mpg"
+            | "mts"
+            | "mxf"
+            | "ogm"
+            | "ogv"
+            | "qt"
+            | "rm"
+            | "rmvb"
+            | "ts"
+            | "vob"
+            | "webm"
+            | "wmv"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supported;
+    use std::path::Path;
+
+    #[test]
+    fn recognizes_common_video_container_extensions_case_insensitively() {
+        for path in [
+            "movie.mp4",
+            "movie.MKV",
+            "movie.webm",
+            "movie.avi",
+            "movie.mov",
+            "movie.m2ts",
+        ] {
+            assert!(supported(Path::new(path)), "{} should be recognized", path);
+        }
+    }
+
+    #[test]
+    fn does_not_scan_non_video_files() {
+        for path in ["song.mp3", "notes.txt", "movie"] {
+            assert!(
+                !supported(Path::new(path)),
+                "{} should not be scanned",
+                path
+            );
+        }
+    }
 }
 
 pub fn scan(folder: &Path) -> Vec<Track> {

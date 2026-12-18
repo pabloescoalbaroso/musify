@@ -2,22 +2,18 @@ Musify Windows x64 beta
 =======================
 
 1. Extract every file in this ZIP to a folder.
-2. Double-click Musify-Beta.exe.
-3. Choose Add folder to scan your local music, or drag files/folders into the
-   app window.
-4. Search by song file name, then double-click a result or select it and press
-   Play.
-5. To search YouTube, enter a title and press Search YouTube. YouTube opens in
-   your browser, where playback happens on the official site.
+2. Keep Musify-Beta.exe and libmpv-2.dll together in that folder.
+3. Double-click Musify-Beta.exe.
+4. Choose Add folder to scan local videos, or drag files/folders into the app.
+5. Search by file name and double-click a result or select it and press Play.
 
-This is a portable app; no installer or additional Musify DLLs are required.
-It uses Windows system audio support, so codec availability can affect playback.
+The app plays local files using the bundled libmpv runtime. It does not require
+an account or an internet connection for local playback. The scanner recognizes
+common video containers; other files can be attempted by dragging them into
+the app. Playback depends on the container, codecs, and features in this build,
+so no player can guarantee support for every video file.
+
+The ZIP includes LICENSE.txt for Musify, LICENSE.GPL.txt for libmpv,
+THIRD-PARTY-NOTICES.txt, and SHA256SUMS.txt.
+
 Settings are stored in %APPDATA%\Musify.
-YouTube search uses the public website and needs no API key; Musify does not
-download or extract YouTube audio.
-
-SHA256SUMS.txt contains the executable checksum. Verify it from PowerShell with:
-
-  (Get-FileHash .\Musify-Beta.exe -Algorithm SHA256).Hash
-
-Compare the result with the Musify-Beta.exe entry in SHA256SUMS.txt.

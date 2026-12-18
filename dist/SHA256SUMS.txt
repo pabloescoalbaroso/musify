@@ -1,2 +1,2 @@
-d2d84888c6bfc2ad5e673febea9458117cb5bdcea6d18370be81d4475c19f2a1  dist/Musify-Beta.exe
-535b4f6d8b894ad625a3e89d094e768eeced1a0e7ab166f3780b24d1a6f5dc73  dist/Musify-Windows-x64.zip
+09ac8d422d7b0790f9f75a588f980cf49fb0b740cf4ffd5c08dbe52c19ed71d6  Musify-Beta.exe
+59d68b9670699b30d2c3d47bd29b1856dbde92ade136fa57711413a5c3e07b10  libmpv-2.dll

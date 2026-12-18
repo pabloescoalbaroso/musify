@@ -1,0 +1,16 @@
+Third-party software included with Musify
+=========================================
+
+libmpv v0.42.0 (x86_64 Windows, GPL build)
+  Project: https://mpv.io/
+  Source: https://github.com/mpv-player/mpv/tree/v0.42.0
+  Release asset:
+    https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-gpl.zip
+  SHA-256 of the unmodified release archive:
+    b99e0d183024ae479d1b36a93fa262c0297dfb025b99715b98da377ffb6c2913
+  License: GNU General Public License, version 2 or later.
+  The license text is included as LICENSE.GPL.txt in the Windows ZIP.
+
+The bundled runtime is distributed unmodified. Its source and upstream build
+information are available from the linked mpv project and release. The mpv
+release archive contains its own licensing and development files.

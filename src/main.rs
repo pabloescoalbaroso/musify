@@ -23,12 +23,11 @@ const WS_BORDER: u32 = 0x0080_0000;
 const WS_VSCROLL: u32 = 0x0020_0000;
 const ES_AUTOHSCROLL: u32 = 0x0080;
 const BS_PUSHBUTTON: u32 = 0;
+const BS_OWNERDRAW: u32 = 0x000b;
 const LBS_NOTIFY: u32 = 0x0001;
 const CBS_DROPDOWNLIST: u32 = 0x0003;
 const TBS_HORZ: u32 = 0;
 const TBS_NOTICKS: u32 = 0x0010;
-const COLOR_WINDOW: usize = 5;
-
 const WM_CREATE: u32 = 0x0001;
 const WM_DESTROY: u32 = 0x0002;
 const WM_SIZE: u32 = 0x0005;
@@ -36,6 +35,13 @@ const WM_COMMAND: u32 = 0x0111;
 const WM_HSCROLL: u32 = 0x0114;
 const WM_TIMER: u32 = 0x0113;
 const WM_KEYDOWN: u32 = 0x0100;
+const WM_DRAWITEM: u32 = 0x002b;
+const WM_CTLCOLORMSGBOX: u32 = 0x0132;
+const WM_CTLCOLOREDIT: u32 = 0x0133;
+const WM_CTLCOLORLISTBOX: u32 = 0x0134;
+const WM_CTLCOLORBTN: u32 = 0x0135;
+const WM_CTLCOLORSTATIC: u32 = 0x0138;
+const WM_ERASEBKGND: u32 = 0x0014;
 const WM_DROPFILES: u32 = 0x0233;
 const MM_MCINOTIFY: u32 = 0x03b9;
 const MCI_NOTIFY_SUCCESSFUL: usize = 1;
@@ -56,6 +62,10 @@ const TBM_GETPOS: u32 = 0x0400;
 const TB_THUMBTRACK: usize = 5;
 const TB_THUMBPOSITION: usize = 4;
 const TB_ENDTRACK: usize = 8;
+const DT_CENTER: u32 = 0x0001;
+const DT_VCENTER: u32 = 0x0004;
+const DT_SINGLELINE: u32 = 0x0020;
+const ODS_SELECTED: u32 = 0x0001;
 const ID_SEARCH: usize = 1001;
 const ID_FOLDER: usize = 1002;
 const ID_PLAYLISTS: usize = 1003;
@@ -75,7 +85,22 @@ const ID_REPEAT: usize = 1016;
 const ID_SEEK: usize = 1017;
 const ID_VOLUME: usize = 1018;
 const ID_MUTE: usize = 1019;
+const ID_BRAND: usize = 1020;
+const ID_LIBRARY_LABEL: usize = 1021;
+const ID_PLAYLISTS_LABEL: usize = 1022;
+const ID_SONGS_LABEL: usize = 1023;
+const ID_QUEUE_LABEL: usize = 1024;
+const ID_SIDEBAR_HINT: usize = 1025;
+const ID_YOUTUBE_SEARCH: usize = 1026;
 const APP_TIMER: usize = 1;
+const COLOR_BG: u32 = 0x00121212;
+const COLOR_SIDEBAR: u32 = 0x000b0b0b;
+const COLOR_PANEL: u32 = 0x001b1b1b;
+const COLOR_BUTTON: u32 = 0x002b2b2b;
+const COLOR_HOVER: u32 = 0x00373737;
+const COLOR_ACCENT: u32 = 0x00a2c744;
+const COLOR_TEXT: u32 = 0x00f4f4f4;
+const COLOR_MUTED: u32 = 0x00a8a8a8;
 
 #[repr(C)]
 struct Point {
@@ -163,12 +188,37 @@ unsafe extern "system" {
     fn GetClassNameW(hwnd: Hwnd, name: *mut u16, max: i32) -> i32;
 }
 
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateSolidBrush(color: u32) -> Handle;
+    fn FillRect(dc: Handle, rect: *const Rect, brush: Handle) -> i32;
+    fn SetTextColor(dc: Handle, color: u32) -> u32;
+    fn SetBkColor(dc: Handle, color: u32) -> u32;
+    fn SetBkMode(dc: Handle, mode: i32) -> i32;
+    fn DrawTextW(dc: Handle, text: *const u16, length: i32, rect: *mut Rect, format: u32) -> i32;
+    fn GetStockObject(object: i32) -> Handle;
+    fn DeleteObject(object: Handle) -> i32;
+}
+
 #[repr(C)]
 struct Rect {
     left: i32,
     top: i32,
     right: i32,
     bottom: i32,
+}
+
+#[repr(C)]
+struct DrawItem {
+    control_type: u32,
+    control_id: u32,
+    item_id: u32,
+    item_action: u32,
+    item_state: u32,
+    item: Hwnd,
+    dc: Handle,
+    rect: Rect,
+    data: usize,
 }
 
 #[link(name = "comctl32")]
@@ -178,6 +228,14 @@ unsafe extern "system" {
 
 #[link(name = "shell32")]
 unsafe extern "system" {
+    fn ShellExecuteW(
+        hwnd: Hwnd,
+        operation: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show_command: i32,
+    ) -> Handle;
     fn SHBrowseForFolderW(info: *mut BrowseInfo) -> Handle;
     fn SHGetPathFromIDListW(item: Handle, path: *mut u16) -> i32;
     fn DragAcceptFiles(hwnd: Hwnd, accept: i32);
@@ -191,6 +249,12 @@ unsafe extern "system" {
 }
 
 static mut APP: *mut App = std::ptr::null_mut();
+static mut BRUSH_BG: Handle = std::ptr::null_mut();
+static mut BRUSH_SIDEBAR: Handle = std::ptr::null_mut();
+static mut BRUSH_PANEL: Handle = std::ptr::null_mut();
+static mut BRUSH_BUTTON: Handle = std::ptr::null_mut();
+static mut BRUSH_HOVER: Handle = std::ptr::null_mut();
+static mut BRUSH_ACCENT: Handle = std::ptr::null_mut();
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -199,7 +263,12 @@ fn wide(text: &str) -> Vec<u16> {
 unsafe fn make_control(parent: Hwnd, class: &str, text: &str, style: u32, id: usize) -> Hwnd {
     let class = wide(class);
     let text = wide(text);
-    CreateWindowExW(
+    let style = if String::from_utf16_lossy(&class).starts_with("BUTTON") {
+        style | BS_OWNERDRAW
+    } else {
+        style
+    };
+    let control = CreateWindowExW(
         0,
         class.as_ptr(),
         text.as_ptr(),
@@ -212,7 +281,11 @@ unsafe fn make_control(parent: Hwnd, class: &str, text: &str, style: u32, id: us
         id as Handle,
         GetModuleHandleW(std::ptr::null()),
         std::ptr::null_mut(),
-    )
+    );
+    if !control.is_null() {
+        SendMessageW(control, 0x0030, GetStockObject(17) as usize, 1);
+    }
+    control
 }
 
 unsafe fn set_text(hwnd: Hwnd, text: &str) {
@@ -226,6 +299,40 @@ unsafe fn read_text(hwnd: Hwnd) -> String {
     String::from_utf16_lossy(&buffer[..read])
 }
 
+unsafe fn draw_button(item: &DrawItem) {
+    let brush = if item.control_id as usize == ID_PLAY {
+        BRUSH_ACCENT
+    } else if item.item_state & ODS_SELECTED != 0 {
+        BRUSH_HOVER
+    } else {
+        BRUSH_BUTTON
+    };
+    FillRect(item.dc, &item.rect, brush);
+    SetTextColor(
+        item.dc,
+        if item.control_id as usize == ID_PLAY {
+            COLOR_BG
+        } else {
+            COLOR_TEXT
+        },
+    );
+    SetBkMode(item.dc, 1);
+    let label = wide(&read_text(item.item));
+    let mut rect = Rect {
+        left: item.rect.left,
+        top: item.rect.top,
+        right: item.rect.right,
+        bottom: item.rect.bottom,
+    };
+    DrawTextW(
+        item.dc,
+        label.as_ptr(),
+        -1,
+        &mut rect,
+        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+    );
+}
+
 struct App {
     window: Hwnd,
     search: Hwnd,
@@ -237,6 +344,12 @@ struct App {
     seek: Hwnd,
     volume: Hwnd,
     play_button: Hwnd,
+    brand: Hwnd,
+    library_label: Hwnd,
+    playlists_label: Hwnd,
+    songs_label: Hwnd,
+    queue_label: Hwnd,
+    sidebar_hint: Hwnd,
     tracks: Vec<Track>,
     visible: Vec<usize>,
     queue: Vec<PathBuf>,
@@ -264,6 +377,12 @@ impl App {
             seek: std::ptr::null_mut(),
             volume: std::ptr::null_mut(),
             play_button: std::ptr::null_mut(),
+            brand: std::ptr::null_mut(),
+            library_label: std::ptr::null_mut(),
+            playlists_label: std::ptr::null_mut(),
+            songs_label: std::ptr::null_mut(),
+            queue_label: std::ptr::null_mut(),
+            sidebar_hint: std::ptr::null_mut(),
             tracks: Vec::new(),
             visible: Vec::new(),
             queue: Vec::new(),
@@ -291,12 +410,32 @@ impl App {
     }
 
     unsafe fn create_controls(&mut self) {
+        self.brand = make_control(self.window, "STATIC", "MUSIFY", 0, ID_BRAND);
+        self.library_label =
+            make_control(self.window, "STATIC", "YOUR LIBRARY", 0, ID_LIBRARY_LABEL);
+        self.playlists_label =
+            make_control(self.window, "STATIC", "PLAYLISTS", 0, ID_PLAYLISTS_LABEL);
+        self.songs_label = make_control(self.window, "STATIC", "Songs", 0, ID_SONGS_LABEL);
+        self.queue_label = make_control(self.window, "STATIC", "UP NEXT", 0, ID_QUEUE_LABEL);
+        self.sidebar_hint = make_control(
+            self.window,
+            "STATIC",
+            "Local music. Your device.\nNo ads. No account.",
+            0,
+            ID_SIDEBAR_HINT,
+        );
         self.search = make_control(
             self.window,
             "EDIT",
             "",
             ES_AUTOHSCROLL | WS_BORDER,
             ID_SEARCH,
+        );
+        SendMessageW(
+            self.search,
+            0x1501,
+            1,
+            wide("Search your songs...").as_ptr() as isize,
         );
         self.playlists = make_control(
             self.window,
@@ -387,6 +526,13 @@ impl App {
         make_control(
             self.window,
             "BUTTON",
+            "Search YouTube",
+            BS_PUSHBUTTON,
+            ID_YOUTUBE_SEARCH,
+        );
+        make_control(
+            self.window,
+            "BUTTON",
             "Previous",
             BS_PUSHBUTTON,
             ID_PREVIOUS,
@@ -425,68 +571,101 @@ impl App {
         let width = rect.right - rect.left;
         let height = rect.bottom - rect.top;
         let margin = 12;
-        let queue_width = (width / 4).clamp(190, 300);
-        MoveWindow(self.search, margin, 10, width / 4, 28, 1);
+        let sidebar_width = 220;
+        let queue_width = (width / 4).clamp(220, 300);
+        let content_left = sidebar_width + 26;
+        let queue_left = width - queue_width - margin;
+        let content_width = (queue_left - content_left - 18).max(240);
+
+        MoveWindow(self.brand, 22, 24, sidebar_width - 42, 42, 1);
+        MoveWindow(self.library_label, 22, 86, sidebar_width - 42, 26, 1);
         MoveWindow(
             GetDlgItem(self.window, ID_FOLDER as i32),
-            width / 4 + 22,
-            10,
-            100,
-            28,
+            20,
+            118,
+            sidebar_width - 40,
+            34,
             1,
         );
-        MoveWindow(self.playlists, width / 4 + 130, 10, 150, 200, 1);
-        MoveWindow(self.playlist_name, width / 4 + 290, 10, 130, 28, 1);
+        MoveWindow(self.playlists_label, 22, 174, sidebar_width - 42, 25, 1);
+        MoveWindow(self.playlists, 20, 204, sidebar_width - 40, 180, 1);
+        MoveWindow(self.playlist_name, 20, 412, sidebar_width - 40, 30, 1);
         MoveWindow(
             GetDlgItem(self.window, ID_CREATE_PLAYLIST as i32),
-            width / 4 + 428,
-            10,
-            105,
-            28,
+            20,
+            450,
+            sidebar_width - 40,
+            32,
             1,
         );
         MoveWindow(
             GetDlgItem(self.window, ID_ADD_PLAYLIST as i32),
-            width / 4 + 540,
-            10,
-            115,
-            28,
+            20,
+            492,
+            sidebar_width - 40,
+            32,
             1,
         );
+        MoveWindow(
+            self.sidebar_hint,
+            22,
+            (height - 200).max(360),
+            sidebar_width - 42,
+            55,
+            1,
+        );
+        MoveWindow(
+            self.search,
+            content_left,
+            22,
+            (content_width - 146).max(100),
+            38,
+            1,
+        );
+        MoveWindow(
+            GetDlgItem(self.window, ID_YOUTUBE_SEARCH as i32),
+            content_left + content_width - 136,
+            22,
+            136,
+            38,
+            1,
+        );
+        MoveWindow(self.songs_label, content_left, 78, content_width / 2, 34, 1);
         MoveWindow(
             GetDlgItem(self.window, ID_QUEUE_ADD as i32),
-            width / 4 + 662,
-            10,
-            110,
-            28,
+            content_left + content_width - 132,
+            78,
+            132,
+            32,
             1,
         );
-        let list_height = (height - 160).max(100);
+        MoveWindow(self.queue_label, queue_left, 78, queue_width, 26, 1);
+        MoveWindow(
+            GetDlgItem(self.window, ID_QUEUE_CLEAR as i32),
+            queue_left,
+            108,
+            queue_width,
+            30,
+            1,
+        );
+        let list_height = (height - 230).max(100);
         MoveWindow(
             self.tracks_list,
-            margin,
-            50,
-            width - queue_width - 3 * margin,
+            content_left,
+            118,
+            content_width,
             list_height,
             1,
         );
         MoveWindow(
-            GetDlgItem(self.window, ID_QUEUE_CLEAR as i32),
-            width - queue_width - margin,
-            50,
-            queue_width,
-            26,
-            1,
-        );
-        MoveWindow(
             self.queue_list,
-            width - queue_width - margin,
-            80,
+            queue_left,
+            146,
             queue_width,
-            list_height - 30,
+            list_height - 28,
             1,
         );
-        let controls_y = height - 90;
+        let controls_y = height - 68;
         MoveWindow(
             GetDlgItem(self.window, ID_PREVIOUS as i32),
             margin,
@@ -530,10 +709,10 @@ impl App {
         );
         MoveWindow(
             self.seek,
-            margin + 476,
-            controls_y,
-            (width - 790).max(100),
-            30,
+            content_left,
+            height - 108,
+            (width - content_left - 24).max(100),
+            24,
             1,
         );
         MoveWindow(self.volume, width - 250, controls_y, 160, 30, 1);
@@ -545,7 +724,14 @@ impl App {
             30,
             1,
         );
-        MoveWindow(self.status, margin, height - 48, width - 2 * margin, 24, 1);
+        MoveWindow(
+            self.status,
+            sidebar_width + 20,
+            height - 32,
+            width - sidebar_width - 40,
+            22,
+            1,
+        );
     }
 
     unsafe fn status(&self, message: &str) {
@@ -722,6 +908,42 @@ impl App {
 
     unsafe fn command(&mut self, id: usize, notification: usize) {
         match id {
+            ID_YOUTUBE_SEARCH => {
+                let query = read_text(self.search);
+                if query.trim().is_empty() {
+                    self.status("Type a song title to search YouTube");
+                } else {
+                    let mut encoded = String::new();
+                    for byte in query.trim().bytes() {
+                        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+                            encoded.push(byte as char);
+                        } else if byte == b' ' {
+                            encoded.push('+');
+                        } else {
+                            encoded.push_str(&format!("%{byte:02X}"));
+                        }
+                    }
+                    let url = wide(&format!(
+                        "https://www.youtube.com/results?search_query={encoded}"
+                    ));
+                    let operation = wide("open");
+                    let result = ShellExecuteW(
+                        self.window,
+                        operation.as_ptr(),
+                        url.as_ptr(),
+                        std::ptr::null(),
+                        std::ptr::null(),
+                        1,
+                    );
+                    if result as isize > 32 {
+                        self.status(
+                            "YouTube results opened in your browser; playback stays on YouTube",
+                        );
+                    } else {
+                        self.status("Could not open YouTube in the default browser");
+                    }
+                }
+            }
             ID_FOLDER => {
                 if let Some(folder) = choose_folder(self.window) {
                     self.scan_folder(&folder, true);
@@ -917,6 +1139,87 @@ unsafe extern "system" fn window_proc(
     }
     let app = &mut *APP;
     match message {
+        WM_ERASEBKGND => {
+            let dc = wparam as Handle;
+            let mut rect = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            GetClientRect(window, &mut rect);
+            FillRect(dc, &rect, BRUSH_BG);
+            let side = Rect {
+                left: 0,
+                top: 0,
+                right: 220,
+                bottom: rect.bottom,
+            };
+            FillRect(dc, &side, BRUSH_SIDEBAR);
+            let queue_left = rect.right - (rect.right / 4).clamp(220, 300) - 12;
+            let queue = Rect {
+                left: queue_left,
+                top: 0,
+                right: rect.right,
+                bottom: rect.bottom - 120,
+            };
+            FillRect(dc, &queue, BRUSH_PANEL);
+            let footer = Rect {
+                left: 0,
+                top: rect.bottom - 120,
+                right: rect.right,
+                bottom: rect.bottom,
+            };
+            FillRect(dc, &footer, BRUSH_PANEL);
+            return 1;
+        }
+        WM_CTLCOLORMSGBOX | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN
+        | WM_CTLCOLORSTATIC => {
+            let dc = wparam as Handle;
+            let child = lparam as Hwnd;
+            let brush = if message == WM_CTLCOLORSTATIC {
+                if child == app.brand
+                    || child == app.library_label
+                    || child == app.playlists_label
+                    || child == app.sidebar_hint
+                    || child == app.queue_label
+                {
+                    BRUSH_SIDEBAR
+                } else if child == app.status {
+                    BRUSH_PANEL
+                } else {
+                    BRUSH_BG
+                }
+            } else {
+                BRUSH_PANEL
+            };
+            let color = if child == app.library_label
+                || child == app.playlists_label
+                || child == app.queue_label
+                || child == app.sidebar_hint
+            {
+                COLOR_MUTED
+            } else {
+                COLOR_TEXT
+            };
+            SetTextColor(dc, color);
+            SetBkColor(
+                dc,
+                if brush == BRUSH_SIDEBAR {
+                    COLOR_SIDEBAR
+                } else if brush == BRUSH_PANEL {
+                    COLOR_PANEL
+                } else {
+                    COLOR_BG
+                },
+            );
+            return brush as Lresult;
+        }
+        WM_DRAWITEM => {
+            let item = &*(lparam as *const DrawItem);
+            draw_button(item);
+            return 1;
+        }
         WM_SIZE => app.layout(),
         WM_COMMAND => app.command(wparam & 0xffff, (wparam >> 16) & 0xffff),
         WM_TIMER => app.timer(),
@@ -994,6 +1297,12 @@ fn main() {
     unsafe {
         InitCommonControls();
         let instance = GetModuleHandleW(std::ptr::null());
+        BRUSH_BG = CreateSolidBrush(COLOR_BG);
+        BRUSH_SIDEBAR = CreateSolidBrush(COLOR_SIDEBAR);
+        BRUSH_PANEL = CreateSolidBrush(COLOR_PANEL);
+        BRUSH_BUTTON = CreateSolidBrush(COLOR_BUTTON);
+        BRUSH_HOVER = CreateSolidBrush(COLOR_HOVER);
+        BRUSH_ACCENT = CreateSolidBrush(COLOR_ACCENT);
         let class_name = wide("MusifyRustWindow");
         let class = WindowClass {
             style: 0,
@@ -1003,7 +1312,7 @@ fn main() {
             instance,
             icon: std::ptr::null_mut(),
             cursor: LoadCursorW(std::ptr::null_mut(), 32512usize as *const u16),
-            background: (COLOR_WINDOW + 1) as Handle,
+            background: BRUSH_BG,
             menu_name: std::ptr::null(),
             class_name: class_name.as_ptr(),
         };
@@ -1066,5 +1375,11 @@ fn main() {
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        DeleteObject(BRUSH_BG);
+        DeleteObject(BRUSH_SIDEBAR);
+        DeleteObject(BRUSH_PANEL);
+        DeleteObject(BRUSH_BUTTON);
+        DeleteObject(BRUSH_HOVER);
+        DeleteObject(BRUSH_ACCENT);
     }
 }

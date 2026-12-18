@@ -1,2 +1,2 @@
-7b8f44517230299d41f0d2f2d3d165dfc7881280129b6d3a04b2b55e912ecc6c  dist/Musify-Beta.exe
-47a43706c64f46000a9f484d283f4b04dd130b5ff52b78df4cbeafc96c57f216  dist/Musify-Windows-x64.zip
+d2d84888c6bfc2ad5e673febea9458117cb5bdcea6d18370be81d4475c19f2a1  dist/Musify-Beta.exe
+535b4f6d8b894ad625a3e89d094e768eeced1a0e7ab166f3780b24d1a6f5dc73  dist/Musify-Windows-x64.zip

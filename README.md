@@ -17,7 +17,11 @@ Windows system audio codecs may affect which file formats can play.
 
 - Recursively scan folders containing MP3, FLAC, WAV, OGG, and M4A files.
 - Drag audio files or folders from File Explorer into the app.
-- Search the library by file title.
+- Use the dark sidebar layout to navigate the library and Up next queue.
+- Search songs by file title, then double-click a result or select it and press
+  Play.
+- Send a search to YouTube with no API key; results and playback open on
+  YouTube's official website in your browser.
 - Play, pause, stop, skip, seek, and adjust volume.
 - Shuffle and repeat-one/repeat-all controls, plus an Up next queue.
 - Create playlists and add selected library tracks.
@@ -30,10 +34,12 @@ scanner recognizes FLAC, OGG, and M4A, but Windows may not have a decoder for
 them. Track labels currently use file names; embedded metadata and cover art
 are not yet implemented.
 
-Online streaming providers, gapless playback, album/artist views, playlist
+YouTube search opens the official site in the browser; it does not scrape
+results, extract audio, or play YouTube streams inside Musify. Other online
+streaming providers, gapless playback, album/artist views, playlist
 rename/delete/reordering, native media keys/taskbar/SMTC integration, and a
-mobile client are not part of this beta. The app does not send audio or library
-data anywhere.
+mobile client are not part of this beta. The app does not send local audio or
+library data anywhere.
 
 ## Build on Windows
 

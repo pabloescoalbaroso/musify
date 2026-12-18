@@ -1,0 +1,1 @@
+1207b0258fe3b2d7919f84b99e928a66441dfe35f32f1471f48fe7c5a8c6a438  dist/Musify-Beta.exe

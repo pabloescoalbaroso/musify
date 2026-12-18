@@ -23,13 +23,19 @@ jobs:
       - name: Prepare release executable
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/Musify-Beta.exe dist/Musify-Beta.exe
-      - name: Upload build artifact
+          $package = "dist/Musify-Windows-x64"
+          New-Item -ItemType Directory -Force $package | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/Musify-Beta.exe "$package/Musify-Beta.exe"
+          Copy-Item dist/README.txt "$package/README.txt"
+          Copy-Item LICENSE "$package/LICENSE.txt"
+          $hash = (Get-FileHash "$package/Musify-Beta.exe" -Algorithm SHA256).Hash.ToLower()
+          "$hash  Musify-Beta.exe" | Set-Content -Encoding ascii "$package/SHA256SUMS.txt"
+          Compress-Archive -Path "$package/*" -DestinationPath dist/Musify-Windows-x64.zip -Force
+      - name: Upload Windows ZIP artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Musify-Beta-Windows
-          path: dist/Musify-Beta.exe
+          name: Musify-Windows-x64
+          path: dist/Musify-Windows-x64.zip
           if-no-files-found: error
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/')
@@ -38,6 +44,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ github.ref_name }}" `
-            dist/Musify-Beta.exe `
+            dist/Musify-Windows-x64.zip `
             --title "Musify ${{ github.ref_name }}" `
-            --notes "Early beta build for Windows. No installer is included."
+            --notes "Portable early beta for Windows. Extract the ZIP and run Musify-Beta.exe."

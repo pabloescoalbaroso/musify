@@ -6,6 +6,13 @@ and has no accounts, ads, subscriptions, or telemetry.
 
 The beta source and Windows executable are published in this repository.
 
+## Download for Windows
+
+Download and extract [`Musify-Windows-x64.zip`](dist/Musify-Windows-x64.zip),
+then double-click `Musify-Beta.exe`. The archive contains the app, quick-start
+instructions, license, and checksum. It does not need additional Musify DLLs;
+Windows system audio codecs may affect which file formats can play.
+
 ## Early beta
 
 - Recursively scan folders containing MP3, FLAC, WAV, OGG, and M4A files.

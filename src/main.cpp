@@ -31,9 +31,11 @@ HWND gNextButton = nullptr;
 HWND gVolume = nullptr;
 
 std::vector<fs::path> gTracks;
+std::vector<std::wstring> gTrackTitles;
 std::wstring gOpenTrack;
 int gCurrentTrack = -1;
 bool gIsPaused = false;
+bool gShouldAdvanceTrack = true;
 
 std::wstring Lower(std::wstring value) {
     std::transform(value.begin(), value.end(), value.begin(),
@@ -73,10 +75,17 @@ bool PlayTrack(int index) {
     }
 
     CloseTrack();
+    gShouldAdvanceTrack = true;
     gCurrentTrack = index;
     gOpenTrack = gTracks[index].wstring();
 
-    std::wstring command = L"open \"" + gOpenTrack +
+    std::wstring escapedPath = gOpenTrack;
+    for (std::size_t position = 0;
+         (position = escapedPath.find(L"\"", position)) != std::wstring::npos;
+         position += 2) {
+        escapedPath.replace(position, 1, L"\"\"");
+    }
+    std::wstring command = L"open \"" + escapedPath +
                            L"\" alias musify_track";
     MCIERROR error = mciSendStringW(command.c_str(), nullptr, 0, nullptr);
     if (error != 0) {
@@ -133,6 +142,7 @@ void PlayNext() {
     if (next >= static_cast<int>(gTracks.size())) {
         next = 0;
     }
+    gShouldAdvanceTrack = true;
     PlayTrack(next);
 }
 
@@ -144,6 +154,7 @@ void PlayPrevious() {
     if (previous < 0) {
         previous = static_cast<int>(gTracks.size()) - 1;
     }
+    gShouldAdvanceTrack = true;
     PlayTrack(previous);
 }
 
@@ -151,6 +162,7 @@ void StopTrack() {
     if (gOpenTrack.empty()) {
         return;
     }
+    gShouldAdvanceTrack = false;
     mciSendStringW(L"stop musify_track", nullptr, 0, nullptr);
     CloseTrack();
     SetStatus(L"Stopped");
@@ -165,6 +177,7 @@ void SetVolume(int percent) {
 
 void LoadFolder(const fs::path& folder) {
     gTracks.clear();
+    gTrackTitles.clear();
     ListView_DeleteAllItems(gTrackList);
 
     std::error_code error;
@@ -192,11 +205,11 @@ void LoadFolder(const fs::path& folder) {
               });
 
     for (std::size_t i = 0; i < gTracks.size(); ++i) {
+        gTrackTitles.push_back(gTracks[i].filename().wstring());
         LVITEMW item{};
         item.mask = LVIF_TEXT;
         item.iItem = static_cast<int>(i);
-        std::wstring title = gTracks[i].filename().wstring();
-        item.pszText = title.data();
+        item.pszText = gTrackTitles.back().data();
         ListView_InsertItem(gTrackList, &item);
     }
 
@@ -366,6 +379,15 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             }
             return 0;
         }
+
+        case MM_MCINOTIFY:
+            if (wParam == MCI_NOTIFY_SUCCESSFUL &&
+                gShouldAdvanceTrack &&
+                !gTracks.empty()) {
+                gShouldAdvanceTrack = false;
+                PlayNext();
+            }
+            return 0;
 
         case WM_DESTROY:
             StopTrack();

@@ -9,6 +9,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 add_executable(Musify WIN32 src/main.cpp)
 target_compile_definitions(Musify PRIVATE UNICODE _UNICODE)
 
+set_target_properties(Musify PROPERTIES
+    OUTPUT_NAME "Musify-Beta"
+)
+
 if(MSVC)
     target_compile_options(Musify PRIVATE /W4)
 endif()

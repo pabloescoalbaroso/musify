@@ -4,6 +4,8 @@ Musify is a free, open-source native Windows music player. It plays music from
 folders you choose, works offline, stores library folders and playlists locally,
 and has no accounts, ads, subscriptions, or telemetry.
 
+The beta source and Windows executable are published in this repository.
+
 ## Early beta
 
 - Recursively scan folders containing MP3, FLAC, WAV, OGG, and M4A files.

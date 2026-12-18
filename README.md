@@ -1,20 +1,64 @@
-I'm developing Musify, a free and open source music application, similar in purpose to Spotify but built to be open and freely available. The app is designed to run natively on Windows.
+# Musify
 
-Development started a few weeks ago. The project is in its early stages, the repository was created recently, and no code has been published yet. The planned first release is February 2027.
+Musify is a free, open-source native Windows music player. It plays music from
+folders you choose, works offline, stores library folders and playlists locally,
+and has no accounts, ads, subscriptions, or telemetry.
 
-The project is currently in its first beta. We are trying our best to make Musify available for free on mobile as well.
+## Early beta
 
-The application is written in C++. The beta provides a native Windows window with folder browsing, a track library, playback controls, and volume control. It is free and open source.
+- Recursively scan folders containing MP3, FLAC, WAV, OGG, and M4A files.
+- Drag audio files or folders from File Explorer into the app.
+- Search the library by file title.
+- Play, pause, stop, skip, seek, and adjust volume.
+- Shuffle and repeat-one/repeat-all controls, plus an Up next queue.
+- Create playlists and add selected library tracks.
+- Persist folder and playlist data as JSON under `%APPDATA%\Musify\library.json`.
+- Use Space to play/pause, Left/Right to seek, and Ctrl+F to focus search.
 
-## Building the beta
+The current beta uses Windows MCI for playback, so actual codec support depends
+on the Windows installation. MP3 and WAV are the best-supported formats. The
+scanner recognizes FLAC, OGG, and M4A, but Windows may not have a decoder for
+them. Track labels currently use file names; embedded metadata and cover art
+are not yet implemented.
 
-Musify requires Windows 10 or newer, CMake 3.16 or newer, and a C++17 compiler such as Visual Studio 2022.
+Online streaming providers, gapless playback, album/artist views, playlist
+rename/delete/reordering, native media keys/taskbar/SMTC integration, and a
+mobile client are not part of this beta. The app does not send audio or library
+data anywhere.
+
+## Build on Windows
+
+Install the Rust stable toolchain and the Visual Studio 2022 C++ build tools
+(required by the Windows linker). From PowerShell in this repository:
 
 ```powershell
-cmake -S . -B build
-cmake --build build --config Release
+rustup target add x86_64-pc-windows-msvc
+cargo build --release --target x86_64-pc-windows-msvc
+.\target\x86_64-pc-windows-msvc\release\Musify-Beta.exe
 ```
 
-The executable is created only in the local build directory. Source code and project files are kept in this repository.
+The release profile enables LTO and strips debug symbols. The executable is
+created in `target`; it is not an installer. Windows system libraries and
+available audio codecs are still required.
 
-I chose to make Musify open source because it is the best thing to do for an open source project. I intend to maintain the project after the first release and to keep it free for users.
+## Build from Linux with MinGW
+
+Install Rust, the MinGW-w64 x86-64 toolchain, and the Rust GNU Windows target:
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+The project has no third-party Rust crate dependencies.
+
+## Project layout
+
+- `src/main.rs` — Win32 window, controls, input, and event routing
+- `src/audio.rs` — Windows MCI playback and seek/volume state
+- `src/library.rs` — local folder scanning
+- `src/storage.rs` — JSON persistence in the user's AppData directory
+
+## License
+
+Musify is distributed under the MIT License. See [LICENSE](LICENSE).

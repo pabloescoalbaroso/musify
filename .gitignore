@@ -1,6 +1,7 @@
 /build/
 /build-cross/
 /out/
+/target/
 *.exe
 *.dll
 *.pdb
